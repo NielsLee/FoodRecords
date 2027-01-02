@@ -34,21 +34,34 @@ object DateUtil {
         return startTimestamp
     }
 
+    private fun parseDateMillisOrZero(raw: String): Long {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "0") return 0L
+        trimmed.toLongOrNull()?.let { return it }
+        for (pattern in listOf(AppRepo.getDateFormat(), "yyyy-MM-dd", "yyyy/MM/dd")) {
+            try {
+                SimpleDateFormat(pattern, Locale.getDefault()).parse(trimmed)?.time?.let { return it }
+            } catch (_: ParseException) {
+            }
+        }
+        return 0L
+    }
+
     fun getRemainingDays(foodInfo: FoodInfo): Pair<Int, Boolean> {
         val productionDate = foodInfo.productionDate
         val shelfLife = foodInfo.shelfLife
         val expirationDate = foodInfo.expirationDate
+        val todayBeginningMillis = getBeginningMillis(System.currentTimeMillis())
         // 加1是因爲保質期當天不算過期
-        if (expirationDate == "0") {
-            val todayBeginningMillis = getBeginningMillis(System.currentTimeMillis())
-            val expirationTimeMillis = getBeginningMillis(productionDate.toLong()) + shelfLife.toLong() * oneDayMillis
-            val result = ((expirationTimeMillis - todayBeginningMillis) / oneDayMillis).toInt() + 1
-            return if (result > 0) Pair(result, false) else Pair(-result, true)
+        val expirationTimeMillis = if (expirationDate.trim().isEmpty() || expirationDate.trim() == "0") {
+            val prodMillis = parseDateMillisOrZero(productionDate)
+            val shelfDays = shelfLife.trim().toLongOrNull() ?: 0L
+            getBeginningMillis(prodMillis) + shelfDays * oneDayMillis
         } else {
-            val result = ((getBeginningMillis(expirationDate.toLong()) - getBeginningMillis(System.currentTimeMillis()))/ oneDayMillis)
-                .toInt() + 1
-            return if (result > 0) Pair(result, false) else Pair(-result, true)
+            getBeginningMillis(parseDateMillisOrZero(expirationDate))
         }
+        val result = ((expirationTimeMillis - todayBeginningMillis) / oneDayMillis).toInt() + 1
+        return if (result > 0) Pair(result, false) else Pair(-result, true)
     }
 
     fun getExpirationDate(foodInfo: FoodInfo): String {
@@ -56,23 +69,19 @@ object DateUtil {
         val shelfLife = foodInfo.shelfLife
         val expirationDate = foodInfo.expirationDate
         val dateFormatter = SimpleDateFormat(AppRepo.getDateFormat(), Locale.getDefault())
-        if (expirationDate == "0") {
-            val productionTimeMillis = productionDate.toLong()
-            val expirationTimeMillis = productionTimeMillis + shelfLife.toLong() * 24 * 60 * 60 * 1000
-            return dateFormatter.format(expirationTimeMillis)
+        val expirationTimeMillis = if (expirationDate.trim().isEmpty() || expirationDate.trim() == "0") {
+            val prodMillis = parseDateMillisOrZero(productionDate)
+            val shelfDays = shelfLife.trim().toLongOrNull() ?: 0L
+            prodMillis + shelfDays * 24 * 60 * 60 * 1000
         } else {
-            return dateFormatter.format(expirationDate.toLong())
+            parseDateMillisOrZero(expirationDate)
         }
+        return if (expirationTimeMillis == 0L) "" else dateFormatter.format(expirationTimeMillis)
     }
 
     fun validateDateFormat(date: String): String {
-        val dateFormatter = SimpleDateFormat(AppRepo.getDateFormat(), Locale.getDefault())
-        return try {
-            val parsedDate = dateFormatter.parse(date)
-            parsedDate?.time.toString()
-        } catch (e: ParseException) {
-            "0"
-        }
+        val parsed = parseDateMillisOrZero(date)
+        return parsed.toString()
     }
 
     fun millisFromNowTo(hour: Int): Long {
